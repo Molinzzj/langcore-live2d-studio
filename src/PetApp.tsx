@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createDefaultParams,
+  EXPRESSION_PRESETS,
   type FaceTrackingConfig,
   type ParamId,
   type ParamValues,
@@ -29,6 +30,7 @@ import { Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
 import { PetBridgeSocket } from './bridge/petBridgeClient';
+import { AgentDriverEngine } from './engine/agentDriver';
 import { useI18n } from './i18n/translations';
 
 const DEFAULT_PHYSICS: PhysicsConfig = {
@@ -142,6 +144,7 @@ export function PetApp() {
   const trackerRef = useRef<WebcamFaceTracker>(new WebcamFaceTracker());
   const audioRef = useRef<AudioLipSyncAnalyzer>(new AudioLipSyncAnalyzer());
   const socketRef = useRef<PetBridgeSocket | null>(null);
+  const agentDriverRef = useRef<AgentDriverEngine | null>(null);
 
   const manualParamsRef = useRef<ParamValues>(createDefaultParams());
   const targetParamsRef = useRef<ParamValues | null>(null);
@@ -760,6 +763,10 @@ export function PetApp() {
         }
       }
 
+      if (agentDriverRef.current?.sample(dt, working)) {
+        allowAutoBlink = true;
+      }
+
       const finalParams = physicsRef.current.update(
         dt,
         working,
@@ -771,6 +778,26 @@ export function PetApp() {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  useEffect(() => {
+    const driver = new AgentDriverEngine({
+      role: 'pet',
+      onSelectExpression: (exprId) => {
+        const preset = EXPRESSION_PRESETS.find((e) => e.id === exprId);
+        if (preset) {
+          for (const [k, v] of Object.entries(preset.params)) {
+            if (typeof v === 'number') manualParamsRef.current[k as ParamId] = v;
+          }
+        }
+      },
+    });
+    agentDriverRef.current = driver;
+    driver.connect();
+    return () => {
+      driver.dispose();
+      if (agentDriverRef.current === driver) agentDriverRef.current = null;
+    };
   }, []);
 
   // Pointer drag, Ctrl+Left-Click passthrough toggle, right-click menu & wheel zoom

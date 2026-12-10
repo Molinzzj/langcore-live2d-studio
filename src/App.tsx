@@ -48,6 +48,7 @@ import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
 import { IPhoneVtsTracker } from './engine/iphoneTracker';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
+import { AgentDriverEngine } from './engine/agentDriver';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
 import type { MusicChoice } from './components/OptionMenu';
 import { TrackingDock } from './components/TrackingDock';
@@ -355,6 +356,7 @@ export function App() {
   const cameraStartRef = useRef<Promise<void> | null>(null);
   const audioRef = useLazyRef(() => new AudioLipSyncAnalyzer());
   const petSocketRef = useRef<PetBridgeSocket | null>(null);
+  const agentDriverRef = useRef<AgentDriverEngine | null>(null);
 
   const manualParamsRef = useLazyRef(createDefaultParams);
   const workingParamsRef = useLazyRef(createDefaultParams);
@@ -1030,6 +1032,10 @@ export function App() {
         return;
       }
 
+      if (agentDriverRef.current?.sample(dt, working)) {
+        allowAutoBlink = true;
+      }
+
       const finalParams = physicsRef.current.update(
         dt,
         working,
@@ -1366,6 +1372,34 @@ export function App() {
       }
     }
   }, [manualParamsRef]);
+
+  useEffect(() => {
+    const driver = new AgentDriverEngine({
+      role: 'studio',
+      onSelectExpression: (exprId) => {
+        const preset = EXPRESSION_PRESETS.find((e) => e.id === exprId);
+        setActiveExpressionId(exprId);
+        setActiveVowelId(null);
+        if (preset) {
+          targetExprRef.current = { ...preset.params };
+        }
+      },
+      getCanvas: () => canvasRef.current,
+      getBackgroundStyle: () => renderOptionsRef.current.backgroundStyle,
+      setBackgroundStyle: (style) => {
+        setRenderOptions((p) => ({ ...p, backgroundStyle: style }));
+      },
+    });
+    agentDriverRef.current = driver;
+    driver.connect();
+    const win = window as unknown as Record<string, unknown>;
+    win.__agentDriver = driver;
+    return () => {
+      delete win.__agentDriver;
+      driver.dispose();
+      if (agentDriverRef.current === driver) agentDriverRef.current = null;
+    };
+  }, []);
 
   const handleChangeParam = useCallback((id: ParamId, value: number) => {
     targetExprRef.current = null;
