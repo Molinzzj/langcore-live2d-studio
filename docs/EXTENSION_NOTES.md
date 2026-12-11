@@ -10,6 +10,49 @@ This branch (`public-mirror`) is **upstream [`Misakago/langcore-live2d-studio`](
 
 ---
 
+## 中文摘要
+
+本分支 `public-mirror` = **上游 [`Misakago/langcore-live2d-studio`](https://github.com/Misakago/langcore-live2d-studio) v1.1.0 + 一小层通用扩展**，不是角色内容的分支。
+
+**加了什么**
+
+| 改动 | 说明 |
+| :--- | :--- |
+| `POST /api/agent/speak` | 本地 TTS 桥。把文本发给本地合成服务（`SUNCONURE_TTS_URL`，默认 `http://127.0.0.1:8788`），拿回音频、时长和口型文本，再走官方 perform 管线播出来。不绑定具体引擎，任何能返回 `relative_audio_path` / `duration_sec` / `viseme_text` 的本地服务都能接 |
+| `dispatchPerform()` | 从上游 `POST /api/agent/perform` 里把「目标端解析 + 音频主控选举 + 导出路径校验 + 分发循环」抽成公共函数，`/speak` 直接复用，不复制代码；`/perform` 行为不变 |
+| `scripts/visual-qa.mjs` | 恢复 Playwright WebGL 视觉回归，并修掉三个在新版上游上必然失败的点：首次访问弹窗（背景音乐询问 / QQ 群 / 导览）会挡住所有点击；`/api/presence` 只在 Cloudflare Worker 上存在，`vite preview` 下 404；截图目录写死成某台机器的路径 |
+| 构建配置 | `package.json` 补回 `qa:visual` 脚本、`playwright-core` 依赖，以及 `electron` / `esbuild` / `koffi` 的 `allowScripts`，保证干净 clone 后 `npm install` 会正常跑 postinstall |
+
+**自行验证**
+
+```bash
+npm install
+npm run check:packs   # 角色包解耦校验
+npx tsc --noEmit
+npm run build
+npm run qa:visual     # Playwright：桌面 1440x900 + 移动端 390x844
+```
+
+干净 clone 上应全部通过，`qa:visual` 报告 0 个页面错误 / 控制台错误 / 失败请求。
+
+**故意不公开的东西**
+
+凡是能让人「重建角色」而非「看到角色」的素材都不在本分支：
+
+| 保留私有 | 原因 |
+| :--- | :--- |
+| `public/characters/*/parts/*.png` | 分层 RGBA 素材，等于角色本体 |
+| `public/characters/*/rig.json` | 枢轴、层序、物理、遮罩 —— 绑定规格 |
+| `src/characters/*/pack.json` | 图层与参数规格，配上 rig 即可复刻 |
+| `scripts/recipes/*.recipe.mjs` | Nano Banana 3 拆层 prompt 与图层映射 |
+| `voice/` | 声线设计、人格 prompt、台词稿、TTS 引擎 |
+
+展示级图片（缩略图、截图、扁平合成图）是有意公开的；分层源文件不是。`.gitignore` 已把这些路径钉死，防止误加。
+
+**协议**：上游代码 AGPL-3.0；上游美术与文档图 CC BY-NC-ND 4.0；MediaPipe 资产 Apache-2.0。上述扩展文件沿用本仓库的 AGPL-3.0。截图中角色为原创作品，保留所有权利，仅作演示。
+
+---
+
 ## What this branch adds
 
 ### 1. `POST /api/agent/speak` — local TTS bridge
