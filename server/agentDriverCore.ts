@@ -14,6 +14,7 @@ import type {
   AgentPerformRequest,
   AgentRuntimeEvent,
   AgentSemanticState,
+  AgentSpeakRequest,
   AgentStateRequest,
   AgentStatusResponse,
   AgentTarget,
@@ -664,6 +665,71 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
     createReadStream(absFile).pipe(res);
   }
 
+  /**
+   * Resolve the target audience, validate export paths and fan one perform request out
+   * to the connected clients. Shared by `POST /api/agent/perform` and `POST /api/agent/speak`.
+   */
+  function dispatchPerform(payload: AgentPerformRequest, res: ServerResponse): void {
+    const target: AgentTarget =
+      typeof payload.target === 'string' && VALID_TARGETS.has(payload.target as AgentTarget)
+        ? (payload.target as AgentTarget)
+        : 'primary';
+    const mode: AgentPerformMode = payload.mode === 'interrupt' ? 'interrupt' : 'queue';
+    const requestId = nextRequestId('perform', payload.requestId);
+
+    // Fail fast on unsafe export paths before dispatching to clients
+    if (payload.record?.outputPath !== undefined) {
+      try {
+        resolveSafeExportPath(projectRoot, String(payload.record.outputPath));
+      } catch (err) {
+        sendJson(res, 400, {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Invalid record.outputPath',
+        });
+        return;
+      }
+    }
+
+    const targets = resolveTargets(target);
+    if (targets.length === 0) {
+      sendJson(res, 503, {
+        ok: false,
+        error: 'NO_CONNECTED_CLIENT',
+        requestId,
+        deliveredTo: 0,
+        connectedClients: getStatus().connectedClients,
+      });
+      return;
+    }
+
+    // Guarantee single audio/recording owner even when targeting `'all'` or multiple clients
+    const audioOwnerId =
+      targets.find((c) => c.clientId === primaryClientId)?.clientId ?? targets[0].clientId;
+
+    let deliveredTo = 0;
+    for (const client of targets) {
+      const isOwner = client.clientId === audioOwnerId;
+      const ok = safeSend(client.ws, {
+        type: 'perform',
+        requestId,
+        mode,
+        payload: { ...payload, requestId, mode, target },
+        allowAudio: isOwner,
+        allowRecord: isOwner && Boolean(payload.record),
+      });
+      if (ok) deliveredTo += 1;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      requestId,
+      mode,
+      target,
+      deliveredTo,
+      audioOwnerClientId: audioOwnerId,
+    });
+  }
+
   async function handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     if (!req.url) return false;
     const parsedUrl = new URL(req.url, 'http://localhost');
@@ -698,6 +764,94 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
       return true;
     }
 
+    // Sun Conure local TTS bridge: synthesize with the local CosyVoice server, then perform.
+    if (method === 'POST' && pathname === '/api/agent/speak') {
+      const bodyResult = await readJsonBody(req, maxJsonBytes);
+      if (!bodyResult.ok) {
+        sendJson(res, bodyResult.status, { ok: false, error: bodyResult.error });
+        return true;
+      }
+
+      const body = bodyResult.data as unknown as AgentSpeakRequest;
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text) {
+        sendJson(res, 400, { ok: false, error: 'Missing required "text" field' });
+        return true;
+      }
+
+      const ttsBaseUrl = (process.env.SUNCONURE_TTS_URL || 'http://127.0.0.1:8788').replace(
+        /\/+$/,
+        ''
+      );
+      const requestId = nextRequestId('speak', body.requestId);
+
+      let ttsRes: {
+        ok?: boolean;
+        relative_audio_path?: string;
+        duration_sec?: number;
+        viseme_text?: string;
+        tts_text?: string;
+        route?: string;
+        elapsed_sec?: number;
+      };
+      try {
+        const resp = await fetch(`${ttsBaseUrl}/tts/speak`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            seed_mood: body.seed_mood ?? 'neutral',
+            instruct: body.instruct ?? '',
+            mode: body.mode ?? 'auto',
+            speed: body.speed ?? 1.0,
+            output_name: requestId,
+          }),
+        });
+        if (!resp.ok) {
+          const detail = await resp.text();
+          sendJson(res, 502, { ok: false, error: `TTS server error (${resp.status}): ${detail}` });
+          return true;
+        }
+        ttsRes = (await resp.json()) as typeof ttsRes;
+      } catch (err) {
+        sendJson(res, 502, {
+          ok: false,
+          error: `Local TTS server unreachable at ${ttsBaseUrl}. Start it with .\\voice\\start_server.ps1 (${err instanceof Error ? err.message : String(err)})`,
+        });
+        return true;
+      }
+
+      const relAudio =
+        typeof ttsRes.relative_audio_path === 'string' ? ttsRes.relative_audio_path : '';
+      if (!relAudio) {
+        sendJson(res, 502, { ok: false, error: 'TTS server returned no relative_audio_path' });
+        return true;
+      }
+
+      dispatchPerform(
+        {
+          requestId,
+          target: body.target,
+          mode: 'queue',
+          characterId: body.characterId,
+          expression: body.live2d_expression ?? body.expression,
+          props: body.props,
+          speech: {
+            text:
+              typeof ttsRes.viseme_text === 'string' && ttsRes.viseme_text.length > 0
+                ? ttsRes.viseme_text
+                : text,
+            audioUrl: `/api/agent/audio/${relAudio}`,
+            durationSec: typeof ttsRes.duration_sec === 'number' ? ttsRes.duration_sec : undefined,
+          },
+          keyframes: body.keyframes,
+          record: body.record,
+        },
+        res
+      );
+      return true;
+    }
+
     if (method === 'POST' && pathname === '/api/agent/perform') {
       const bodyResult = await readJsonBody(req, maxJsonBytes);
       if (!bodyResult.ok) {
@@ -705,65 +859,7 @@ export function createAgentDriverCore(options: AgentDriverCoreOptions): AgentDri
         return true;
       }
 
-      const payload = bodyResult.data as unknown as AgentPerformRequest;
-      const target: AgentTarget =
-        typeof payload.target === 'string' && VALID_TARGETS.has(payload.target as AgentTarget)
-          ? (payload.target as AgentTarget)
-          : 'primary';
-      const mode: AgentPerformMode = payload.mode === 'interrupt' ? 'interrupt' : 'queue';
-      const requestId = nextRequestId('perform', payload.requestId);
-
-      // Fail fast on unsafe export paths before dispatching to clients
-      if (payload.record?.outputPath !== undefined) {
-        try {
-          resolveSafeExportPath(projectRoot, String(payload.record.outputPath));
-        } catch (err) {
-          sendJson(res, 400, {
-            ok: false,
-            error: err instanceof Error ? err.message : 'Invalid record.outputPath',
-          });
-          return true;
-        }
-      }
-
-      const targets = resolveTargets(target);
-      if (targets.length === 0) {
-        sendJson(res, 503, {
-          ok: false,
-          error: 'NO_CONNECTED_CLIENT',
-          requestId,
-          deliveredTo: 0,
-          connectedClients: getStatus().connectedClients,
-        });
-        return true;
-      }
-
-      // Guarantee single audio/recording owner even when targeting `'all'` or multiple clients
-      const audioOwnerId =
-        targets.find((c) => c.clientId === primaryClientId)?.clientId ?? targets[0].clientId;
-
-      let deliveredTo = 0;
-      for (const client of targets) {
-        const isOwner = client.clientId === audioOwnerId;
-        const ok = safeSend(client.ws, {
-          type: 'perform',
-          requestId,
-          mode,
-          payload: { ...payload, requestId, mode, target },
-          allowAudio: isOwner,
-          allowRecord: isOwner && Boolean(payload.record),
-        });
-        if (ok) deliveredTo += 1;
-      }
-
-      sendJson(res, 200, {
-        ok: true,
-        requestId,
-        mode,
-        target,
-        deliveredTo,
-        audioOwnerClientId: audioOwnerId,
-      });
+      dispatchPerform(bodyResult.data as unknown as AgentPerformRequest, res);
       return true;
     }
 

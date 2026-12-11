@@ -10,6 +10,7 @@
     "build:card": "node scripts/build-holo-card.mjs",
     "check:packs": "node scripts/check-character-decoupling.mjs",
     "preview": "vite preview --config config/vite.config.ts",
+    "qa:visual": "node scripts/visual-qa.mjs",
     "deploy": "wrangler deploy --config config/wrangler.jsonc",
     "test": "npm run test:pet",
     "test:pet": "node --test tests/*.test.mjs",
@@ -36,10 +37,16 @@
     "@types/react-dom": "^19.1.2",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.5.0",
+    "playwright-core": "^1.65.2",
     "pngjs": "^7.0.0",
     "tailwindcss": "^4.1.7",
     "typescript": "~5.9.3",
     "vite": "^6.3.5",
     "ws": "^8.18.1"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true,
+    "esbuild@0.25.12": true,
+    "koffi@2.16.4": true
   }
 }

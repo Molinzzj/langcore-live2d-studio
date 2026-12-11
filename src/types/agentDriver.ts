@@ -73,6 +73,37 @@ export interface AgentPerformRequest {
   record?: AgentRecordSpec;
 }
 
+/**
+ * `POST /api/agent/speak` — synthesize with the local Sun Conure TTS server
+ * (`voice/tts_server.py`, default `http://127.0.0.1:8788`), then perform the clip.
+ */
+export interface AgentSpeakRequest {
+  requestId?: string;
+  /** Text to synthesize. Required. */
+  text: string;
+  /** Local TTS voice mood preset. */
+  seed_mood?: 'neutral' | 'mischievous' | 'excited' | 'sigh' | 'whisper';
+  /** Free-form instruction forwarded to the TTS backend. */
+  instruct?: string;
+  /** TTS synthesis mode forwarded to the local TTS server (unrelated to `AgentPerformMode`). */
+  mode?: 'auto' | 'zero_shot' | 'cross_lingual' | 'instruct2';
+  speed?: number;
+  /** Which connected client(s) should perform the synthesized clip (default `'primary'`). */
+  target?: AgentTarget;
+  /** Optional character pack ID to switch to before playing. */
+  characterId?: string;
+  /** Optional expression preset ID to apply for this clip. */
+  expression?: string;
+  /** Alias of `expression`, kept for the Sun Conure CLI conventions. */
+  live2d_expression?: string;
+  /** Optional declarative prop / part visibility toggles. */
+  props?: Record<string, boolean>;
+  /** Optional parameter keyframe timeline layered on the synthesized speech. */
+  keyframes?: AgentKeyframe[];
+  /** Optional transparent WebM canvas recording specification. */
+  record?: AgentRecordSpec;
+}
+
 export interface AgentStateRequest {
   requestId?: string;
   target?: AgentTarget;

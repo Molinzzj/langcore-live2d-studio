@@ -24,3 +24,30 @@ github-social-preview.png
 520954065f0b2315dac95d7df151307a.jpg
 assets-src/
 scripts/process_lumi_rig.mjs
+
+# Python (Sun Conure local TTS pipeline)
+__pycache__/
+*.pyc
+
+# Sun Conure local assets, env & exports
+workspace_assets/
+
+# Project local agent memory (machine-local working state)
+.co-evo/state.md
+.co-evo/meta.json
+.co-evo/modules/
+.co-evo/backups/
+.co-evo/local/
+
+# Legacy v2.0 project-memory paths
+.agents/skills/project-memory/
+.claude/skills/project-memory/
+.codex/skills/project-memory/
+.codebuddy/skills/project-memory/
+.cursor/skills/project-memory/
+.gemini/skills/project-memory/
+.opencode/skills/project-memory/
+.workbuddy/skills/project-memory/
+.workbuddy/memory/
+.codebuddy/settings.local.json
+CODEBUDDY.local.md
