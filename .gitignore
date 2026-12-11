@@ -51,3 +51,19 @@ workspace_assets/
 .workbuddy/memory/
 .codebuddy/settings.local.json
 CODEBUDDY.local.md
+
+# ── PRIVATE: MUST NEVER BE ADDED TO THIS PUBLIC BRANCH ─────────────────────
+# This branch publishes generic code + showcase imagery only. Anything that
+# would let a reader rebuild the character (separated layers, rig spec, pack
+# spec, NB3 layering recipe) or the voice design stays private. Showcase images
+# under docs/showcase/ are intentionally published and are NOT ignored.
+public/characters/sunconure/
+src/characters/sunconure/
+scripts/recipes/sunconure.recipe.mjs
+voice/
+PROJECT_MASTER_PLAN.md
+docs/spec.md
+docs/decisions.md
+.co-evo/
+workspace_assets/
+exports/
